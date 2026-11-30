@@ -26,9 +26,10 @@ PRODUCTION.md §3–§4.
 - **One server runs everything.** Nine containers, defined in `/opt/pmp/deploy/server/docker-compose.yml`.
   If the server is down, everything is down. Files (presentations, PDFs) are safe in S3 regardless;
   the database is on the server's disk and copied to S3 every night.
-- **Four of the containers are "our" code** — `api`, `worker` (same image as api), `dispatcher`, `staff`,
-  `portal`. They come as images that GitHub Actions builds and stores in ECR. The rest (`caddy`,
-  `postgres`, `clamav`, `backup`) are standard images that rarely change.
+- **Five of the containers run "our" code, from four images** — `api` and `worker` (one image),
+  `dispatcher`, `staff`, `portal`. GitHub Actions builds the images and stores them in ECR. `caddy`,
+  `postgres` and `clamav` are standard images; `backup` is a small one of ours, the only image still
+  built on the server. All four rarely change.
 - **A release = a commit.** Every image is tagged with the 7-character git commit it was built from.
   `.env` on the server says which commit is running (`PMP_TAG=`), and so does `/opt/pmp/.deployed-commit`.
 - **Caddy** is the only thing reachable from the internet. It holds the HTTPS certificates (renewed
@@ -45,7 +46,7 @@ fails for 2 minutes, an email goes to **dxgrfptool@gmail.com** (alarm names `pmp
 | What | Value |
 |---|---|
 | SSH | `ssh -i ~/.ssh/pmp-lightsail.pem ubuntu@3.146.210.9` |
-| Allowed from | **only** IP `103.112.54.213` (Lightsail firewall). From anywhere else SSH just times out. |
+| Allowed from | **only** the operator's own IP (Lightsail firewall). From anywhere else SSH just times out. |
 | Working folder on the server | `cd /opt/pmp/deploy/server` — run every `docker compose` command from here |
 | AWS | account 295229565954, profile `rfpilot`, region **us-east-2** (the uptime alarms live in **us-east-1**) |
 | Settings | `/opt/pmp/deploy/server/.env` — passwords and keys. **Never delete it, never commit it, never paste it anywhere.** |
@@ -95,27 +96,41 @@ that's normal.
 
 ## 3. Release a new version
 
-The normal way. Takes ~15 minutes, of which ~10 is waiting for CI.
+The normal way, since 2026-10-15 (D-191): you merge and approve on GitHub; the server deploys itself.
+Takes ~15 minutes, most of it waiting for CI. You do not need SSH for a normal release.
 
 1. **On GitHub:** open a pull request from `main` into **`production`** and merge it.
    *Why:* only the `production` branch builds the production images. `main` is where work collects.
-2. **Wait for CI:** GitHub → Actions → the newest run on `production`. It goes checks → invariants →
-   images → four `publish` jobs. When green, its **Summary** shows
-   `Deploy on the server: ./deploy.sh <commit>`. Note that commit.
-   If it's red, don't deploy; nothing has changed on the server.
-3. **Check whether `deploy/server` changed** in this release (the PR's "Files changed" tab). If it did
-   (compose file, Caddyfile, `deploy.sh`, `backup/`), copy it to the server first — from your laptop:
+2. **Check whether `deploy/server` changed** in this release (the PR's "Files changed" tab). If it did
+   (compose file, Caddyfile, `clamd.conf`, `deploy.sh`, `auto-deploy.sh`, `backup/`), copy it to the
+   server **before you approve** — from your laptop:
    ```bash
-   cd ~/Desktop/rfp/dxg-presentation-platform && git fetch origin && git archive origin/production deploy/server | ssh -i ~/.ssh/pmp-lightsail.pem ubuntu@3.146.210.9 'sudo tar -x -C /opt/pmp && sudo chmod +x /opt/pmp/deploy/server/deploy.sh'
+   cd ~/Desktop/rfp/dxg-presentation-platform && git fetch origin && git archive origin/production deploy/server | ssh -i ~/.ssh/pmp-lightsail.pem ubuntu@3.146.210.9 'sudo tar -x -C /opt/pmp && sudo chmod +x /opt/pmp/deploy/server/deploy.sh /opt/pmp/deploy/server/auto-deploy.sh'
    ```
-   *Why:* `deploy.sh` only swaps images; it never touches these files. `.env` is not in git, so this
-   can't overwrite it.
-4. **Deploy:** on the server:
-   ```bash
-   cd /opt/pmp/deploy/server && ./deploy.sh <commit>
-   ```
+   *Why:* the deploy only swaps images; it never touches these files. `.env` is not in git, so this
+   can't overwrite it. Then, on the server, if `backup/` changed:
+   `docker compose build backup && docker compose up -d backup`; if the Caddyfile changed:
+   `docker compose restart caddy`.
+3. **Wait for CI:** GitHub → Actions → the newest run on `production`. It goes checks → invariants →
+   images → four `publish` jobs → `deploy`. If anything before `deploy` is red, stop: nothing has
+   changed on the server.
+4. **Approve the deploy:** the `deploy` job waits for you. Open the run → **Review deployments** →
+   tick **production** → **Approve**. GitHub then runs `auto-deploy.sh <commit>` on the server
+   (through AWS SSM). That runs `deploy.sh` (below) and, if it fails, runs `deploy.sh <previous commit>`
+   to put the old version back.
+   - **Green job:** deployed. The job log has the whole `deploy.sh` output, including the backup name.
+   - **Red job:** the deploy failed and it rolled back — read the log for which step failed. If the log
+     says `ROLLBACK FAILED, needs a person` or `no previous commit`, go to §4 and §7 now.
+   - `another deploy is running` means a deploy was already in progress; wait, then re-run the job.
 5. **Check from outside** (§2), then sign in once as staff and look at the screen that changed.
 6. **Record it:** add a dated entry to `docs/PROJECT_STATE.md` — commit, backup name, anything odd.
+
+**Fallback — deploying by hand** (GitHub Actions or SSM unavailable, or you are fixing a failed
+rollback): the run's **Summary** prints `./deploy.sh <commit>`. On the server:
+```bash
+cd /opt/pmp/deploy/server && ./deploy.sh <commit>
+```
+This is exactly what the approved job runs, minus the automatic rollback.
 
 ### What `deploy.sh` does, step by step
 
@@ -127,9 +142,10 @@ The normal way. Takes ~15 minutes, of which ~10 is waiting for CI.
 | 4/7 | Writes `PMP_TAG=<commit>` into `.env` | Nothing changed for users yet. |
 | 5/7 | Runs database **migrations** (only new ones; "up to date" is fine) | Old code still running. Read the error; send it to a developer. |
 | 6/7 | Recreates the containers whose image changed (a few seconds of downtime) | Run `docker compose ps` and §5 logs. |
-| 7/7 | Checks each container runs the new image, api is healthy, the public URL answers | Ends with `NEEDS ATTENTION` and the rollback command. |
+| 7/7 | Checks each container runs the new image, api is healthy, the public URL answers; records `.deployed-commit`; prunes images older than a week | Ends with `NEEDS ATTENTION` and the rollback command (the approved job runs it for you). |
 
-It ends with `Deployed <commit>. Roll back: ./deploy.sh <previous>`. **Copy that last line somewhere.**
+It ends with `Deployed <commit>. Roll back: ./deploy.sh <previous>`. **Copy that last line somewhere**
+(from the job log, or your terminal for a hand deploy).
 
 *Why it's built this way:* everything that can fail without hurting anyone (downloads, backup) happens
 before anything that users would notice (migrations, restart).
@@ -144,7 +160,9 @@ When a release is broken and you want the previous one back:
 cd /opt/pmp/deploy/server && ./deploy.sh <previous commit>
 ```
 
-**Finding the previous commit:** the last line of the deploy you're undoing; or
+A failed approved deploy already rolls itself back (§3 step 4); this is for a release that deployed
+fine but turns out to be broken, or a rollback that failed. **Finding the previous commit:** the last
+line of the deploy you're undoing (in its GitHub job log); or
 `docker images --format "{{.Repository}}:{{.Tag}}" | grep pmp-api` (every release from the last week is
 listed); or `docs/PROJECT_STATE.md`. The previous release's images stay on the server for a
 week, so a rollback doesn't need to download anything and takes ~1 minute.
@@ -219,7 +237,7 @@ docker compose exec -T postgres dropdb -U pmp pmp_restore_test
 Good: `pg_restore` finishes without errors and the counts look like production. The latest migration
 matches production's — or is one release behind if the newest dump is the one `deploy.sh` took, because
 that backup is made *before* the release's migrations run. **Always run the `dropdb` line at the end.**
-(Tested on production 2026-10-11: 11 events, migrations up to 033 in the pre-deploy dump.)
+(Tested on production 2026-10-11: 11 events, migrations up to 034 in the pre-deploy dump.)
 
 ### 6.4 Restore over the live database (last resort)
 Only when production data is wrong or lost, and only after telling DXG the site will be down a few
@@ -251,8 +269,11 @@ cd /opt/pmp/deploy/server && docker compose ps
 docker compose ps postgres && docker compose logs --tail 50 postgres
 df -h /
 ```
-Full disk is the usual cause (§7.5). Otherwise `docker compose up -d postgres`, wait 30 s, then
-`docker compose restart api worker dispatcher`.
+A full disk is the usual cause — Postgres crash-loops on `No space left on device`. Free space first
+(§7.5), then come back here. Otherwise: `docker compose up -d postgres` (or `restart postgres`), wait
+until its log says `ready to accept connections`, then `docker compose restart api worker dispatcher`.
+The api reconnects by itself after a database restart (since 2026-11-05), but restarting it is
+harmless and confirms it.
 
 ### 7.3 Worker stale (previews stuck "queued", no reminders)
 ```bash
@@ -274,13 +295,29 @@ docker compose exec -T postgres psql -U pmp -d pmp -c "select status, count(*) f
   mail is never sent, on purpose).
 - Everything says `sent`/`delivered` → it reached the recipient's mail server; ask them to check spam.
 
-### 7.5 Disk filling up
+### 7.5 Disk filling up (or full)
+Two things fill the disk. The database is not one of them (it is a few MB).
+
+**1. Container logs** — the cause of the 2026-10-31 outage: one container's log reached 62 GB, the disk
+hit 100 %, Postgres crash-looped and sign-in answered 502 for days. `docker system df` does **not**
+show these. Find the biggest:
 ```bash
-df -h / && docker system df
+df -h / && sudo sh -c 'du -sh /var/lib/docker/containers/*/*-json.log' | sort -h | tail -3
+sudo truncate -s 0 <that file>      # NOT rm — Docker keeps the file open, so rm frees nothing
+```
+Then `docker compose restart postgres`, wait for `ready to accept connections`
+(`docker compose logs --tail 20 postgres`), and `docker compose restart api worker dispatcher clamav`.
+Since 2026-11-05 every service caps its log at 3 × 50 MB, but a container only gets the cap once it is
+recreated — if one predates that, `docker compose up -d --force-recreate <service>`.
+
+**2. Old images and build cache** (55 GB once, in 2026-10):
+```bash
+docker system df
 docker image prune -af --filter until=168h && docker builder prune -f --filter until=24h && df -h /
 ```
-*Why:* old images and Docker build cache are what fill the disk (55 GB once); the database is only a
-few MB. Since images come from CI, this rarely grows now; `deploy.sh` prunes on every release.
+`deploy.sh` runs both on every release, so this one rarely grows now.
+
+Never `docker volume prune` or `docker volume rm` — `pmp_pgdata` is the database.
 
 ### 7.6 Can't sign in
 - One staff member: a root admin resets them in the control centre (Staff accounts).
@@ -292,7 +329,7 @@ few MB. Since images come from CI, this rarely grows now; `deploy.sh` prunes on 
 ## 8. Routine care
 
 ### 8.1 Weekly (5 minutes)
-- §2 health check, `df -h /`.
+- §2 health check, `df -h /` (and §7.5 step 1 if it has crept up).
 - `docker compose logs --since 7d backup | grep uploaded | tail -3` — the last few nights' backups.
 - Skim `docker compose logs --since 7d api worker dispatcher | grep -iE "error|fatal" | tail -20`.
 
@@ -318,7 +355,9 @@ Use `docker compose up -d <service>` instead if it's stopped.
 
 - **Never delete or overwrite `/opt/pmp/deploy/server/.env`.** It holds every password and key; there
   is no other copy on the server.
-- **Never `docker compose down -v`** (or `docker volume rm`). `-v` deletes the database volume.
+- **Never `docker compose down -v`** (or `docker volume rm` / `docker volume prune`). They delete the
+  database volume.
+- **Never `rm` a container's log file** to free space — `truncate -s 0` it (§7.5).
 - **Never run `db:seed` or `demo:reset` against production** — they load demo data.
 - **Never edit the database by hand** to "fix" something without a fresh backup and a second person.
 - **Never build images on the server** while it's serving (`docker compose build`) except in the
