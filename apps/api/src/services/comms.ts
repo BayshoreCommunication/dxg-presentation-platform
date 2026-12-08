@@ -7,7 +7,7 @@ import { formatDateRange, formatDeadline, formatSessionTime } from "@pmp/format"
 import { firstName } from "./firstName.ts";
 import { lookFor } from "./emailLook.ts";
 import { ensureSpeakerSignIn } from "./auth.ts";
-import { checkAddress, htmlToText, MESSAGE_MAX_CHARS, sanitizeEmailHtml, templateMail as buildTemplateMail } from "@pmp/email";
+import { checkAddress, htmlToText, MESSAGE_MAX_CHARS, MISSING_REMINDER_NAME, NEW_VERSION_REMINDER_NAME, sanitizeEmailHtml, templateMail as buildTemplateMail } from "@pmp/email";
 import { isStaffAccountAddress } from "./speakerIdentity.ts";
 
 /**
@@ -338,14 +338,17 @@ export async function sendTestEmail(
   const talks = sample?.talks.length
     ? sample.talks
     : [{ title: "Sample presentation", room: "Main Hall", starts_at: `${event.starts_on}T14:00:00Z` }];
+  const isReminder = input.name === MISSING_REMINDER_NAME || input.name === NEW_VERSION_REMINDER_NAME;
+  const samplePassword = (sample ? !sample.has_sign_in : !isReminder) ? "XXXX-XXXX-XXXX-XXXX" : null;
   const values = {
     ...personFields(sample?.name ?? "Alex Morgan"),
     ...eventFields(event),
     ...talkFields(talks, event.timezone),
     deadline: event.deadline ? formatDeadline(event.deadline, event.timezone) : "the published deadline",
     upload_link: SIGN_IN_URL,
-    // A test carries a sample password, never a real one.
-    sign_in: signInBlock("XXXX-XXXX-XXXX-XXXX"),
+    // A test carries a sample password, never a real one — and only where the preview shows one:
+    // a speaker who already has a sign-in gets the wording without it (D-183), as the real send would.
+    sign_in: signInBlock(samplePassword),
   };
   const mail = templateMail({
     template: { name: typeof input.name === "string" ? input.name : "", subject: checked.value.subject, body: checked.value.body, body_html: checked.value.body_html },
@@ -355,7 +358,7 @@ export async function sendTestEmail(
     deadlineIso: event.deadline,
     deadlineText: event.deadline ? formatDeadline(event.deadline, event.timezone) : null,
     email: sample?.email ?? "alex.morgan@example.com",
-    password: "XXXX-XXXX-XXXX-XXXX",
+    password: samplePassword,
   });
   const rendered = { subject: mail.subject, body: mail.body };
   await tx.query(`INSERT INTO pmp.outbox (topic, payload) VALUES ('email.send', $1)`, [

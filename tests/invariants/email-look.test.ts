@@ -186,6 +186,16 @@ describe("templates and the test send (D-138)", () => {
     assert.match(queued.look?.button?.url ?? "", /\/login$/);
   });
 
+  test("a test for a speaker with no sign-in yet shows a sample password, never a real one (D-198)", async (t: TestContext) => {
+    if (!up) return t.skip("API not running");
+    const to = `look.test.password.${RUN}@example.invalid`;
+    const response = await call("POST", `/events/${eventId}/comms/test`, { to, subject: "s", body: "{{sign_in}}\n\n{{upload_link}}" });
+    assert.equal(response.status, 201);
+    const queued = (await outboxFor(to)) as { body: string; look?: { blocks?: { sign_in?: { password: string | null } } } };
+    assert.match(queued.body, /XXXX-XXXX-XXXX-XXXX/);
+    assert.equal(queued.look?.blocks?.sign_in?.password, "XXXX-XXXX-XXXX-XXXX");
+  });
+
   test("a test without an address, or with a broken template, is refused", async (t: TestContext) => {
     if (!up) return t.skip("API not running");
     assert.equal((await call("POST", `/events/${eventId}/comms/test`, { to: "", subject: "s", body: "{{upload_link}}" })).status, 422);
@@ -219,6 +229,17 @@ describe("a real invitation carries the look (D-138)", () => {
     assert.ok(queued.body.includes(queued.look.button!.url), "the same link is in the text");
     assert.equal(queued.look.from_name, "Probe Organisers");
     assert.match(queued.look.banner_url ?? "", /email-banner/);
+  });
+
+  test("once the speaker has a sign-in, a test has no password in it — like the preview and the real send (D-198)", async (t: TestContext) => {
+    if (!up) return t.skip("API not running");
+    const to = `look.test.signed-in.${RUN}@example.invalid`;
+    const response = await call("POST", `/events/${eventId}/comms/test`, { to, subject: "s", body: "{{sign_in}}\n\n{{upload_link}}" });
+    assert.equal(response.status, 201);
+    const queued = (await outboxFor(to)) as { body: string; look?: { blocks?: { sign_in?: { password: string | null } } } };
+    assert.ok(!queued.body.includes("XXXX"), queued.body);
+    assert.match(queued.body, /your password — the one we sent you/);
+    assert.equal(queued.look?.blocks?.sign_in?.password ?? null, null);
   });
 });
 
