@@ -47,6 +47,10 @@ describe("default templates", () => {
     }
   });
 
+  test("none asks the speaker to reply — the mail comes from a no-reply address (D-198)", () => {
+    for (const template of DEFAULT_TEMPLATES) assert.doesNotMatch(template.body, /\breply\b/i, template.name);
+  });
+
   test("a rendered invitation for two presentations names both", () => {
     const invitation = DEFAULT_TEMPLATES[0];
     const { body } = renderTemplate(invitation, {
