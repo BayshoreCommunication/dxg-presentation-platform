@@ -172,5 +172,6 @@ export function senderFromEnv(): EmailSender {
 export * from "./sns.ts";
 export * from "./look.ts";
 export * from "./richText.ts";
+export * from "./templateMail.ts";
 export * from "./validate.ts";
 export * from "./verify.ts";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Toast } from "@/components/Toast";
 import Link from "next/link";
 
@@ -16,6 +16,7 @@ import { WhyNot } from "@/components/WhyNot";
 import { Icon } from "@/components/Icon";
 import { SelectMenu } from "@/components/SelectMenu";
 import { EMAIL_STATUS, formatDateRange, formatDeadline, formatSessionTime, wordsFor } from "@pmp/format";
+import { renderEmailHtml, templateMail } from "@pmp/email/mail";
 
 
 const STATUS_TONE: Record<string, string> = {
@@ -86,7 +87,12 @@ function previewValues(
    * reminder. The preview shows the one that template usually carries.
    */
   withPassword = true,
-): { who: string; values: Record<string, string> } {
+): {
+  who: string;
+  values: Record<string, string>;
+  talks: { title: string; room: string | null; starts_at: string; ends_at?: string }[];
+  email: string;
+} {
   const name = sample?.name ?? "Alex Morgan";
   const talks: { title: string; room: string | null; starts_at: string; ends_at?: string }[] = sample?.talks.length
     ? sample.talks
@@ -99,6 +105,8 @@ function previewValues(
   const words = name.trim().split(/\s+/);
   return {
     who: sample ? name : "a sample speaker",
+    talks,
+    email: sample?.email ?? "alex.morgan@example.com",
     values: {
       speaker_first: firstName(name),
       speaker_last: words.length > 1 ? words.at(-1)! : "",
@@ -122,9 +130,6 @@ function previewValues(
   };
 }
 
-const fill = (text: string, values: Record<string, string>) =>
-  text.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (match, key: string) => values[key.toLowerCase()] ?? match);
-
 /** The longest message, as the server counts it (D-139, Preseria's n / 10000). */
 const MESSAGE_MAX = 10_000;
 
@@ -138,15 +143,8 @@ const textToHtml = (text: string) =>
     .map((line) => (line.trim() ? `<p>${escapeHtml(line)}</p>` : "<p><br></p>"))
     .join("");
 
-/** `fill` for a formatted message: values are text, never markup, line breaks kept. */
-const fillHtml = (html: string, values: Record<string, string>) =>
-  html
-    // An empty line is an empty paragraph, which would collapse — as the server does on save.
-    .replace(/<p([^>]*)><\/p>/g, "<p$1><br></p>")
-    .replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (match, key: string) => {
-      const value = values[key.toLowerCase()];
-      return value === undefined ? match : escapeHtml(value).replace(/\n/g, "<br>");
-    });
+/** The editor's empty line is an empty paragraph, which would collapse — as the server does on save. */
+const keepEmptyLines = (html: string) => html.replace(/<p([^>]*)><\/p>/g, "<p$1><br></p>");
 
 /** Screen 9 — templates, batches, and who each batch would actually reach. */
 export function CommsView({
@@ -231,11 +229,11 @@ export function CommsView({
     }
   }
 
-  async function sendTest(subject: string, body: string, html?: string | null) {
+  async function sendTest(subject: string, body: string, html: string | null | undefined, name: string) {
     setTestBusy(true);
     setError(null);
     try {
-      const sent = await sendTestEmail(eventId, { to: testTo, subject, body, ...(html ? { body_html: html } : {}) });
+      const sent = await sendTestEmail(eventId, { to: testTo, subject, body, name, ...(html ? { body_html: html } : {}) });
       flash(`Test email on its way to ${sent.to}`);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "The test email could not be sent.");
@@ -298,6 +296,7 @@ export function CommsView({
   const sample = audience[0] ?? data.recipients[0];
   const sampleGetsPassword = sample?.has_sign_in !== undefined ? !sample.has_sign_in : !isReminder;
   const preview = previewValues(sample, event, data.reminders.deadline, sampleGetsPassword);
+  const bannerSrc = bannerAsset ? assetUrl(eventId, "email_banner", bannerAsset.uploaded_at) : null;
   const passwordNote = sample
     ? sampleGetsPassword
       ? `${sample.name} has no sign-in yet, so this email makes one and carries a temporary password. A password is sent once — speakers who already have a sign-in get the wording without it.`
@@ -489,12 +488,15 @@ export function CommsView({
                 <div className="tpl-side">
                   <EmailPreview
                     who={preview.who}
-                    subject={fill(editing.subject, preview.values)}
-                    body={fill(editing.body, preview.values)}
-                    html={fillHtml(editing.html, preview.values)}
                     from={look.sender_name}
-                    banner={bannerAsset ? assetUrl(eventId, "email_banner", bannerAsset.uploaded_at) : null}
-                    eventName={event.name}
+                    {...buildPreview(
+                      { name: newName ?? template.name, subject: editing.subject, body: editing.body, body_html: editing.html ? keepEmptyLines(editing.html) : null },
+                      preview,
+                      event,
+                      data.reminders.deadline,
+                      sampleGetsPassword,
+                      bannerSrc,
+                    )}
                   />
                 </div>
               </div>
@@ -534,7 +536,7 @@ export function CommsView({
                   setTo={setTestTo}
                   busy={testBusy}
                   practice={practice}
-                  onSend={() => void sendTest(editing.subject, editing.body, editing.html)}
+                  onSend={() => void sendTest(editing.subject, editing.body, editing.html, newName ?? template.name)}
                 />
               </div>
               {newName !== null && (
@@ -574,12 +576,8 @@ export function CommsView({
                 {/* Shown filled in for a sample speaker, not as raw `{{field}}` text (S33, D-112). */}
                 <EmailPreview
                   who={preview.who}
-                  subject={fill(template.subject, preview.values)}
-                  body={fill(template.body, preview.values)}
-                  html={template.body_html ? fillHtml(template.body_html, preview.values) : null}
                   from={look.sender_name}
-                  banner={bannerAsset ? assetUrl(eventId, "email_banner", bannerAsset.uploaded_at) : null}
-                  eventName={event.name}
+                  {...buildPreview(template, preview, event, data.reminders.deadline, sampleGetsPassword, bannerSrc)}
                 />
                 {/* Whether this speaker's copy carries a password, and why (D-183). */}
                 {passwordNote && /\{\{\s*sign_in\s*\}\}/.test(template.body) && (
@@ -610,7 +608,7 @@ export function CommsView({
                   setTo={setTestTo}
                   busy={testBusy}
                   practice={practice}
-                  onSend={() => void sendTest(template.subject, template.body, template.body_html)}
+                  onSend={() => void sendTest(template.subject, template.body, template.body_html, template.name)}
                 />
               </div>
             </div>
@@ -820,29 +818,69 @@ export function CommsView({
   );
 }
 
-/** The email as a speaker reads it: subject over message, in the dark preview pane. */
+/** The sign-in page as the preview shows it: described, not a real address. */
+const PREVIEW_SIGN_IN = "https://…/login";
+
 /**
- * The email as a speaker sees it (D-138): who it is from, the subject, then the banner (or
- * the event name), the upload button and the message — the layout `renderEmailHtml` sends.
+ * The email exactly as it is sent (D-138, D-198): the same code that builds and draws it on the
+ * server — tag, heading, the presentations and sign-in as cards, the button, the footer — run
+ * here for the sample speaker.
  */
-function EmailPreview({
-  who,
-  subject,
-  body,
-  html = null,
-  from,
-  banner,
-  eventName,
-}: {
-  who: string;
-  subject: string;
-  body: string;
-  /** The formatted message (D-139), filled in; shown instead of `body` when there is one. */
-  html?: string | null;
-  from: string;
-  banner: string | null;
-  eventName: string;
-}) {
+function buildPreview(
+  template: { name: string; subject: string; body: string; body_html?: string | null },
+  preview: ReturnType<typeof previewValues>,
+  event: PreviewEvent,
+  deadline: string | null,
+  withPassword: boolean,
+  banner: string | null,
+): { subject: string; html: string } {
+  const mail = templateMail({
+    template,
+    values: preview.values,
+    talks: preview.talks,
+    timezone: event.timezone,
+    deadlineIso: deadline,
+    deadlineText: deadline ? formatDeadline(deadline, event.timezone) : null,
+    email: preview.email,
+    password: withPassword ? "XXXX-XXXX-XXXX-XXXX" : null,
+    signInUrl: PREVIEW_SIGN_IN,
+    fallbackButton: "Sign in to manage your presentations",
+  });
+  // Mail clients load the banner from a full address; so does the preview.
+  const bannerUrl = banner && typeof window !== "undefined" ? new URL(banner, window.location.origin).href : null;
+  return {
+    subject: mail.subject,
+    html: renderEmailHtml({
+      ...mail.look,
+      subject: mail.subject,
+      body: mail.html_source ?? mail.body,
+      body_html: mail.html_body,
+      banner_url: bannerUrl,
+      event_name: event.name,
+      event_dates: formatDateRange(event.starts_on, event.ends_on),
+      event_venue: event.venue,
+    }),
+  };
+}
+
+/** The email as a speaker sees it: who it is from and the subject, over the email itself. */
+function EmailPreview({ who, subject, html, from }: { who: string; subject: string; html: string; from: string }) {
+  const [height, setHeight] = useState(600);
+  const frame = useRef<HTMLIFrameElement>(null);
+  // Sized to the email, so it reads like the inbox and not a box within a box. The frame can finish
+  // loading before React is listening (first paint), so look now as well as on every load.
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const fit = () => {
+      // The body, not the page: the page is never shorter than the frame, so it could not shrink.
+      const body = el.contentDocument?.body;
+      if (body) setHeight(Math.ceil(body.getBoundingClientRect().height) + 4);
+    };
+    if (el.contentDocument?.readyState === "complete") fit();
+    el.addEventListener("load", fit);
+    return () => el.removeEventListener("load", fit);
+  }, [html]);
   return (
     <>
       <div className="note" style={{ marginBottom: 4 }}>
@@ -857,23 +895,15 @@ function EmailPreview({
             <b>Subject</b> {subject}
           </span>
         </div>
-        <div className="mail-sheet">
-          {banner ? (
-            <img src={banner} alt={eventName} className="mail-banner" />
-          ) : (
-            <div className="mail-head">{eventName}</div>
-          )}
-          <div className="mail-cta">
-            <span>Upload and manage your files</span>
-          </div>
-          {html ? (
-            // The staff member's own editor output, or a template the server already cleaned (D-139).
-            <div className="mail-body formatted" dangerouslySetInnerHTML={{ __html: html }} />
-          ) : (
-            <pre className="mail-body">{body}</pre>
-          )}
-          <div className="mail-foot">{eventName}</div>
-        </div>
+        <iframe
+          title={`Email preview: ${subject}`}
+          className="mail-frame"
+          srcDoc={html}
+          // Shown, never run: no scripts, no forms; same origin only so its height can be read.
+          sandbox="allow-same-origin allow-popups"
+          ref={frame}
+          style={{ height }}
+        />
       </div>
     </>
   );

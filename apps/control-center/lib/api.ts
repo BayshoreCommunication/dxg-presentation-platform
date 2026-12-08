@@ -1267,7 +1267,7 @@ export const createTemplate = (eventId: string, input: { name: string; subject: 
   });
 
 /** One copy of the email to an address of your choice (D-138). */
-export const sendTestEmail = (eventId: string, input: { to: string; subject: string; body: string; body_html?: string }) =>
+export const sendTestEmail = (eventId: string, input: { to: string; subject: string; body: string; body_html?: string; name?: string }) =>
   request<{ to: string }>(`/events/${eventId}/comms/test`, { method: "POST", body: JSON.stringify(input) });
 
 export const getComms = (eventId: string) =>

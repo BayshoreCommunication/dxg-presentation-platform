@@ -3404,7 +3404,7 @@ app.post("/api/v1/events/:eventId/comms/test", async (req, res) => {
   const actor = actorFrom(req);
   if (!actor) return res.status(401).json({ code: "auth.no_session", message: "Sign in to continue." });
   const eventId = String(req.params.eventId);
-  const body = (req.body ?? {}) as { to?: unknown; subject?: unknown; body?: unknown; body_html?: unknown };
+  const body = (req.body ?? {}) as { to?: unknown; subject?: unknown; body?: unknown; body_html?: unknown; name?: unknown };
   const result = await withScope(scopeFor(req, eventId), (tx) => sendTestEmail(tx, actor, eventId, body));
   if (!result.ok) {
     const code = result.error.code;

@@ -1,4 +1,6 @@
 import type pg from "pg";
+import { BLOCK } from "@pmp/email";
+import { firstName } from "./firstName.ts";
 import { hashPassword, checkPassword, hashSecret, generateSessionToken, verifyPassword } from "@pmp/auth";
 import type { DomainError, Result } from "@pmp/domain";
 import { err, ok } from "@pmp/domain";
@@ -61,7 +63,7 @@ export async function requestReset(
       to: email,
       subject: "Reset your DXG·PM password",
       body: [
-        `Hi ${user.display_name},`,
+        `Hi ${firstName(user.display_name)},`,
         "",
         "Someone asked to reset the password on your DXG·PM account. If that was you, use this link:",
         "",
@@ -69,11 +71,29 @@ export async function requestReset(
         "",
         `It stops working in ${TOKEN_MINUTES} minutes, and only once.`,
         "",
-        "If it wasn't you, nothing has changed and you can ignore this email — but tell a DXG Admin,",
-        "because it means someone knows your address.",
+        "If it wasn't you, nothing has changed and you can ignore this email — but tell a DXG Admin, because it means someone knows your address.",
         "",
         "The DXG presentation team",
       ].join("\n"),
+      // The HTML copy (D-198): the platform's header and a button in place of the bare link.
+      html_source: [
+        `Hi ${firstName(user.display_name)},`,
+        "",
+        "Someone asked to reset the password on your DXG·PM account. If that was you, choose a new one here:",
+        "",
+        BLOCK.button,
+        "",
+        `It stops working in ${TOKEN_MINUTES} minutes, and only once. If it wasn't you, nothing has changed and you can ignore this email — but tell a DXG Admin, because it means someone knows your address.`,
+        "",
+        "The DXG presentation team",
+      ].join("\n"),
+      look: {
+        platform: true,
+        badge: { tone: "warn", text: "Security" },
+        heading: "Reset your password",
+        preheader: `This link works once, for ${TOKEN_MINUTES} minutes.`,
+        button: { label: "Choose a new password", url: link },
+      },
     }),
   ]);
 

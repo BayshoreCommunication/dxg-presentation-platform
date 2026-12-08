@@ -29,12 +29,14 @@ async function drain(): Promise<number> {
       try {
         await handleRow(row, { sender, db: withSystemScope });
         // A `sensitive` email carries a temporary password (D-100): once it has been
-        // handled, the stored copy keeps who and what, but not the password.
+        // handled, the stored copy keeps who and what, but not the password — neither in the
+        // text nor in the HTML copy's sign-in card (D-198).
         await tx.query(
           `UPDATE pmp.outbox
               SET dispatched_at = now(),
                   payload = CASE WHEN payload->>'sensitive' = 'true'
-                                 THEN (payload - 'html_body') || '{"body":"[removed after sending: contained a temporary password]"}'::jsonb
+                                 THEN ((payload - 'html_body') #- '{look,blocks,sign_in,password}')
+                                      || '{"body":"[removed after sending: contained a temporary password]"}'::jsonb
                                  ELSE payload END
             WHERE id = $1`,
           [row.id],
