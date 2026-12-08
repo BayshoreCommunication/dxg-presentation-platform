@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Toast } from "@/components/Toast";
 import Link from "next/link";
 
@@ -866,6 +866,21 @@ function buildPreview(
 /** The email as a speaker sees it: who it is from and the subject, over the email itself. */
 function EmailPreview({ who, subject, html, from }: { who: string; subject: string; html: string; from: string }) {
   const [height, setHeight] = useState(600);
+  const frame = useRef<HTMLIFrameElement>(null);
+  // Sized to the email, so it reads like the inbox and not a box within a box. The frame can finish
+  // loading before React is listening (first paint), so look now as well as on every load.
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const fit = () => {
+      // The body, not the page: the page is never shorter than the frame, so it could not shrink.
+      const body = el.contentDocument?.body;
+      if (body) setHeight(Math.ceil(body.getBoundingClientRect().height) + 4);
+    };
+    if (el.contentDocument?.readyState === "complete") fit();
+    el.addEventListener("load", fit);
+    return () => el.removeEventListener("load", fit);
+  }, [html]);
   return (
     <>
       <div className="note" style={{ marginBottom: 4 }}>
@@ -886,11 +901,8 @@ function EmailPreview({ who, subject, html, from }: { who: string; subject: stri
           srcDoc={html}
           // Shown, never run: no scripts, no forms; same origin only so its height can be read.
           sandbox="allow-same-origin allow-popups"
+          ref={frame}
           style={{ height }}
-          onLoad={(event) => {
-            const doc = event.currentTarget.contentDocument;
-            if (doc) setHeight(doc.documentElement.scrollHeight + 4);
-          }}
         />
       </div>
     </>
