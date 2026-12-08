@@ -108,8 +108,6 @@ export async function noticeToSpeakers(
               "",
             ]
           : []),
-        "Anything unclear? Reply to this email.",
-        "",
         "The DXG presentation team",
       ].join("\n");
     const body = lines(input.message, true);
