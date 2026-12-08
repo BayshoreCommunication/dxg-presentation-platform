@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./mail": "./src/mail.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@pmp/format": "*",
     "@aws-sdk/client-sesv2": "^3.700.0",
     "sanitize-html": "^2.18.0"
   },

@@ -107,3 +107,30 @@ test("an email without a look stays plain text", async () => {
   assert.equal(sent[0]!.html, undefined);
   assert.equal(sent[0]!.fromName, undefined);
 });
+
+test("the HTML copy draws its cards from html_source; the text part stays the text (D-198)", async () => {
+  const { sent, deps } = harness(false);
+  await handle(
+    {
+      id: "2",
+      topic: "email.send",
+      payload: {
+        to: "ana@gmail.com",
+        subject: "Your sign-in",
+        body: "Hi Ana,\n\n    ABCD-EFGH\n\nhttps://speakers.example.com/login",
+        html_source: "Hi Ana,\n\n[[pmp:sign_in]]",
+        look: {
+          platform: true,
+          heading: "Your speaker sign-in",
+          button: { label: "Sign in", url: "https://speakers.example.com/login" },
+          blocks: { sign_in: { email: "ana@gmail.com", password: "ABCD-EFGH" } },
+        },
+      },
+    },
+    deps,
+  );
+  const message = sent[0]!;
+  assert.ok(message.body.includes("ABCD-EFGH") && !message.body.includes("[[pmp:"), "text part unchanged");
+  assert.ok(message.html?.includes(">ABCD-EFGH<") && !message.html.includes("[[pmp:"), "HTML has the card");
+  assert.ok(message.html?.includes("Your speaker sign-in"));
+});

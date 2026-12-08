@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
-  // @pmp/format ships TypeScript, not built JS, so Next has to compile it.
-  transpilePackages: ["@pmp/format"],
+  // @pmp/format and @pmp/email ship TypeScript, not built JS, so Next has to compile them.
+  // From @pmp/email only `@pmp/email/mail` is loaded here: the email's look, for the preview.
+  transpilePackages: ["@pmp/format", "@pmp/email"],
   reactStrictMode: true,
   // No "X-Powered-By: Next.js" — it tells a visitor nothing they need.
   poweredByHeader: false,

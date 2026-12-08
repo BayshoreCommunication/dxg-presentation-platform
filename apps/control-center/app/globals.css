@@ -1233,13 +1233,8 @@ input,select,textarea{border-width:1px}
 .mail-preview{border:1px solid var(--line);border-radius:10px;background:#f3f4f6;padding:12px;margin-bottom:12px}
 .mail-meta{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#4b5563;padding:0 4px 10px}
 .mail-meta b{display:inline-block;min-width:58px;font-weight:600;color:#111827}
-.mail-sheet{max-width:600px;margin:0 auto;background:#fff;border-radius:10px;overflow:hidden;color:#1f2937}
-.mail-banner{display:block;width:100%;height:auto}
-.mail-head{padding:18px 24px;background:#111827;color:#fff;font-size:16px;font-weight:600}
-.mail-cta{display:flex;justify-content:center;padding:22px 24px 4px}
-.mail-cta span{display:inline-block;padding:11px 22px;border-radius:8px;background:#111827;color:#fff;font-size:14px;font-weight:600}
-.mail-body{white-space:pre-wrap;font:inherit;font-size:14px;line-height:1.6;margin:0;padding:18px 24px 14px;color:#1f2937}
-.mail-foot{padding:10px 24px 16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280}
+/* The email itself, as sent (D-198): drawn by the same code the server sends with. */
+.mail-frame{display:block;width:100%;border:0;border-radius:8px;background:#f3f4f6}
 
 /* ── Communications: the formatted message editor (D-139) ─────────────── */
 /* White like the email it writes, in both themes. */
@@ -1260,9 +1255,6 @@ input,select,textarea{border-width:1px}
 .rich-foot{display:flex;justify-content:space-between;gap:12px;padding:6px 12px;border-top:1px solid #e5e7eb;background:#fafafa}
 .rich-count{font-size:12px;color:#6b7280;font-variant-numeric:tabular-nums}
 .rich-count.over{color:#b91c1c;font-weight:600}
-.mail-body.formatted{white-space:normal}
-.mail-body.formatted p{margin:0}
-.mail-body.formatted img{max-width:100%;height:auto}
 
 /* ── Communications layout (D-139 polish) ──────────────────────────────── */
 .look-grid,.tpl-facts,.test-send{--kl:var(--muted-foreground)}

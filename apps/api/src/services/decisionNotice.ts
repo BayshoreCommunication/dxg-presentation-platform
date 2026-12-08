@@ -1,6 +1,8 @@
 import type pg from "pg";
 import type { Actor } from "@pmp/domain";
+import { BLOCK } from "@pmp/email";
 import { SIGN_IN_URL } from "./comms.ts";
+import { firstName } from "./firstName.ts";
 import { lookFor } from "./emailLook.ts";
 import { notifySpeakersOfVersion } from "./speakerAccount.ts";
 
@@ -86,21 +88,33 @@ export async function noticeToSpeakers(
       : `${talk.event_name}: “${talk.title}” was not accepted`;
     // Their sign-in (D-147): no personal link, the same page every email points at.
     const link = SIGN_IN_URL;
-    const body = [
-      `Hi ${speaker.full_name},`,
-      "",
-      changes
-        ? `We've reviewed version ${talk.version_number} of your presentation for “${talk.title}” and need a few changes before it can go to the room:`
-        : `We've reviewed version ${talk.version_number} of your presentation for “${talk.title}” and could not accept it:`,
-      "",
-      input.message,
-      "",
-      changes
-        ? `Please sign in and upload a corrected version under Manage presentations: ${link}`
-        : `You can sign in to upload a new version, or see the details, under Manage presentations: ${link}`,
-      "",
-      "Reply to this email if anything is unclear.",
-    ].join("\n");
+    // The speaker's first name, as every other email greets them (D-198).
+    const lines = (note: string, withLink: boolean) =>
+      [
+        `Hi ${firstName(speaker.full_name)},`,
+        "",
+        changes
+          ? `We've reviewed version ${talk.version_number} of your presentation for “${talk.title}” and need a few changes before it can go to the room:`
+          : `We've reviewed version ${talk.version_number} of your presentation for “${talk.title}” and could not accept it:`,
+        "",
+        note,
+        "",
+        // The HTML copy has a button for this instead.
+        ...(withLink
+          ? [
+              changes
+                ? `Please sign in and upload a corrected version under Manage presentations: ${link}`
+                : `You can sign in to upload a new version, or see the details, under Manage presentations: ${link}`,
+              "",
+            ]
+          : []),
+        "Anything unclear? Reply to this email.",
+        "",
+        "The DXG presentation team",
+      ].join("\n");
+    const body = lines(input.message, true);
+    // The HTML copy shows the reviewer's message as a note card (D-198).
+    const htmlSource = lines(BLOCK.note, false);
 
     const { rows: comm } = await tx.query<{ id: string }>(
       `INSERT INTO pmp.communications (event_id, client_id, speaker_id, to_address, subject, body, status)
@@ -113,11 +127,21 @@ export async function noticeToSpeakers(
         to: speaker.email,
         subject,
         body,
-        // The event's banner, sender and reply-to, and a button to upload again (D-138).
-        look: await lookFor(tx, talk.event_id, {
-          label: changes ? "Upload a corrected version" : "Open your presentation page",
-          url: link,
-        }),
+        html_source: htmlSource,
+        // The event's banner, sender and reply-to, and a button to upload again (D-138);
+        // a tag and heading saying what was decided, and the note as a card (D-198).
+        look: {
+          ...(await lookFor(tx, talk.event_id, {
+            label: changes ? "Upload a corrected version" : "Upload a new version",
+            url: link,
+          })),
+          badge: changes ? { tone: "warn", text: "Changes needed" } : { tone: "danger", text: "Not accepted" },
+          heading: changes ? "A few changes before it goes to the room" : "We couldn't accept this version",
+          preheader: changes
+            ? `A few changes are needed before version ${talk.version_number} can go to the room.`
+            : `Version ${talk.version_number} couldn't be accepted — the reason is inside.`,
+          blocks: { note: { from: "the review team", text: input.message } },
+        },
       }),
     ]);
     result.emailed.push(speaker.full_name);

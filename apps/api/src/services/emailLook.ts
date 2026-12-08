@@ -4,6 +4,7 @@ import { appendAudit } from "@pmp/db";
 import type { Actor, DomainError, Result } from "@pmp/domain";
 import { atLeast, err, hasAnyRole, ok } from "@pmp/domain";
 import { checkAddress } from "@pmp/email";
+import { formatDateRange } from "@pmp/format";
 import type { EmailLook } from "@pmp/email";
 import { scanner, storage } from "./ingest.ts";
 import { imageSize } from "./brandAssets.ts";
@@ -33,12 +34,21 @@ export type EmailSettings = {
 
 export type EmailLookPayload = EmailLook & { from_name: string | null; reply_to: string | null };
 
-type Row = { name: string; client_id: string; settings: Partial<EmailSettings> | null; banner_key: string | null };
+type Row = {
+  name: string;
+  client_id: string;
+  settings: Partial<EmailSettings> | null;
+  banner_key: string | null;
+  venue: string | null;
+  starts_on: string;
+  ends_on: string;
+};
 
 async function rowOf(tx: pg.PoolClient, eventId: string): Promise<Row | undefined> {
   const { rows } = await tx.query<Row>(
-    `SELECT name, client_id, branding -> 'email_settings' AS settings, branding -> 'email_banner' ->> 'key' AS banner_key
-       FROM pmp.events WHERE id = $1`,
+    `SELECT e.name, e.client_id, e.branding -> 'email_settings' AS settings, e.branding -> 'email_banner' ->> 'key' AS banner_key,
+            v.name AS venue, e.starts_on::text AS starts_on, e.ends_on::text AS ends_on
+       FROM pmp.events e LEFT JOIN pmp.venues v ON v.id = e.venue_id WHERE e.id = $1`,
     [eventId],
   );
   return rows[0];
@@ -130,6 +140,9 @@ export async function lookFor(
     banner_url: row?.banner_key ? bannerUrl(eventId, row.banner_key) : null,
     button,
     event_name: row?.name ?? null,
+    // The footer names the event's dates and venue (D-198).
+    event_dates: row ? formatDateRange(row.starts_on, row.ends_on) : null,
+    event_venue: row?.venue ?? null,
     from_name: settings.sender_name,
     reply_to: settings.reply_to,
   };

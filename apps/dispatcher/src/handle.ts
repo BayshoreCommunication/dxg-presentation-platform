@@ -57,6 +57,8 @@ export async function handle(row: OutboxRow, deps: Deps): Promise<void> {
     look?: EmailLook & { from_name?: string | null; reply_to?: string | null };
     /** The formatted message (D-139), sanitised by the API; `body` is its plain-text twin. */
     html_body?: string;
+    /** The message for the HTML copy, with placeholder lines where cards go (D-198); else `body`. */
+    html_source?: string;
   };
   if (!payload.to || !payload.subject) {
     throw new Error("email.send payload needs `to` and `subject`");
@@ -89,7 +91,12 @@ export async function handle(row: OutboxRow, deps: Deps): Promise<void> {
     ref: communicationId,
     ...(look
       ? {
-          html: renderEmailHtml({ subject: payload.subject, body: payload.body ?? "", body_html: payload.html_body ?? null, ...look }),
+          html: renderEmailHtml({
+            ...look,
+            subject: payload.subject,
+            body: payload.html_source ?? payload.body ?? "",
+            body_html: payload.html_body ?? null,
+          }),
           ...(look.from_name ? { fromName: look.from_name } : {}),
           ...(look.reply_to ? { replyTo: look.reply_to } : {}),
         }

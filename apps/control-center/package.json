@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
+    "@pmp/email": "*",
     "@pmp/format": "*",
     "date-fns": "^4.4.0",
     "next": "^15.5.4",

@@ -1,4 +1,31 @@
 import type pg from "pg";
+import { BLOCK } from "@pmp/email";
+import type { EmailLook } from "@pmp/email";
+import { firstName } from "./firstName.ts";
+
+/**
+ * Account mail's HTML copy (D-198): the platform's own header, the password as a sign-in card
+ * and a button to sign in. The text part is unchanged. The password lives in the text and in
+ * the card; both go once the email has been sent (D-100, apps/dispatcher).
+ */
+function accountLook(input: {
+  to: string;
+  password: string;
+  signIn: string;
+  badge: NonNullable<EmailLook["badge"]>;
+  heading: string;
+  preheader: string;
+}): EmailLook {
+  return {
+    platform: true,
+    badge: input.badge,
+    heading: input.heading,
+    preheader: input.preheader,
+    button: { label: "Sign in to DXG·PM", url: input.signIn },
+    // The message says what happens at first sign-in, so the card does not repeat it.
+    blocks: { sign_in: { email: input.to, password: input.password, hint: false } },
+  };
+}
 
 /**
  * Emails a staff member the temporary password an administrator just issued (D-100).
@@ -31,7 +58,7 @@ export async function queueTemporaryPasswordEmail(
   const opening =
     input.reason === "created"
       ? [
-          `A DXG·PM ${kindWords} account has been created for you.`,
+          `A ${kindWords} account has been created for you on DXG·PM.`,
           "Sign in with this email address and the temporary password below:",
         ]
       : [
@@ -39,27 +66,39 @@ export async function queueTemporaryPasswordEmail(
           "Sign in with this temporary password:",
         ];
 
+  const lines = (password: string[], link: string[], html = false) =>
+    [
+      `Hi ${firstName(input.displayName)},`,
+      "",
+      // The HTML copy's sign-in card says how to sign in, so it keeps only the first line.
+      ...(html ? opening.slice(0, 1) : opening),
+      "",
+      ...password,
+      ...link,
+      "You will be asked to choose your own password straight away, and then to set up a sign-in app on your phone (such as Google Authenticator or 1Password) before you can use the platform.",
+      "",
+      "If you were not expecting this email, tell the DXG presentation team.",
+      "",
+      "The DXG presentation team",
+    ].join("\n");
   await tx.query(`INSERT INTO pmp.outbox (topic, payload) VALUES ('email.send', $1)`, [
     JSON.stringify({
       to: input.to,
       subject: input.reason === "created" ? "Your DXG·PM account" : "Your DXG·PM password was reset",
       sensitive: true,
-      body: [
-        `Hi ${input.displayName},`,
-        "",
-        ...opening,
-        "",
-        `    ${input.temporaryPassword}`,
-        "",
+      body: lines([`    ${input.temporaryPassword}`, ""], [signIn, ""]),
+      html_source: lines([BLOCK.sign_in, ""], [], true),
+      look: accountLook({
+        to: input.to,
+        password: input.temporaryPassword,
         signIn,
-        "",
-        "You will be asked to choose your own password straight away, and then to set up a",
-        "sign-in app on your phone (such as Google Authenticator or 1Password) before you can use the platform.",
-        "",
-        "If you were not expecting this email, tell the DXG presentation team.",
-        "",
-        "The DXG presentation team",
-      ].join("\n"),
+        badge: input.reason === "created" ? { tone: "muted", text: "New account" } : { tone: "warn", text: "Security" },
+        heading: input.reason === "created" ? "Your DXG·PM account is ready" : "Your password was reset",
+        preheader:
+          input.reason === "created"
+            ? `Your ${kindWords} account is ready — your temporary password is inside.`
+            : "An administrator reset your password and signed you out everywhere.",
+      }),
     }),
   ]);
 }
@@ -76,29 +115,39 @@ export async function queueSpeakerSignInEmail(
 ): Promise<void> {
   // The speaker site (D-148), not the staff one.
   const signIn = `${process.env.PORTAL_BASE ?? "http://localhost:3001"}/login`;
+  const lines = (password: string[], link: string[]) =>
+    [
+      `Hi ${firstName(input.displayName)},`,
+      "",
+      "The DXG presentation team has set up a sign-in for you on DXG·PM, where you can upload, update and download your presentations for every event you speak at.",
+      "",
+      ...(link.length ? ["Sign in with this email address and the temporary password below:", ""] : []),
+      ...password,
+      ...link,
+      "You will be asked to choose your own password straight away.",
+      "",
+      "If you were not expecting this email, tell the DXG presentation team.",
+      "",
+      "The DXG presentation team",
+    ].join("\n");
   await tx.query(`INSERT INTO pmp.outbox (topic, payload) VALUES ('email.send', $1)`, [
     JSON.stringify({
       to: input.to,
       subject: "Your DXG·PM speaker sign-in",
       sensitive: true,
-      body: [
-        `Hi ${input.displayName},`,
-        "",
-        "The DXG presentation team has set up a sign-in for you on DXG·PM, where you can",
-        "upload, update and download your presentations for every event you speak at.",
-        "",
-        "Sign in with this email address and the temporary password below:",
-        "",
-        `    ${input.temporaryPassword}`,
-        "",
-        signIn,
-        "",
-        "You will be asked to choose your own password straight away.",
-        "",
-        "If you were not expecting this email, tell the DXG presentation team.",
-        "",
-        "The DXG presentation team",
-      ].join("\n"),
+      body: lines([`    ${input.temporaryPassword}`, ""], [signIn, ""]),
+      html_source: lines([BLOCK.sign_in, ""], []),
+      look: {
+        ...accountLook({
+          to: input.to,
+          password: input.temporaryPassword,
+          signIn,
+          badge: { tone: "muted", text: "Speaker sign-in" },
+          heading: "Your speaker sign-in",
+          preheader: "Your sign-in for uploading your presentations.",
+        }),
+        button: { label: "Sign in", url: signIn },
+      },
     }),
   ]);
 }

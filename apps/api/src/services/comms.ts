@@ -7,7 +7,7 @@ import { formatDateRange, formatDeadline, formatSessionTime } from "@pmp/format"
 import { firstName } from "./firstName.ts";
 import { lookFor } from "./emailLook.ts";
 import { ensureSpeakerSignIn } from "./auth.ts";
-import { checkAddress, fillHtml, htmlToText, MESSAGE_MAX_CHARS, sanitizeEmailHtml } from "@pmp/email";
+import { checkAddress, htmlToText, MESSAGE_MAX_CHARS, sanitizeEmailHtml, templateMail as buildTemplateMail } from "@pmp/email";
 import { isStaffAccountAddress } from "./speakerIdentity.ts";
 
 /**
@@ -70,15 +70,13 @@ export const DEFAULT_TEMPLATES = [
     body: [
       "Hi {{speaker_first}},",
       "",
-      "You're presenting at {{event_name}}:",
+      "You're presenting at {{event_name}}. Here's everything you need.",
       "",
       "{{presentations}}",
       "",
-      "Please upload your presentation by {{deadline}}. Your sign-in details are below — the same sign-in works for every event you speak at.",
-      "",
       "{{sign_in}}",
       "",
-      "Once signed in, Manage presentations is where you upload, replace a file with a new version, and download your presentation once it's approved — right up to and on the day you present.",
+      "Once signed in, Manage presentations is where you upload, replace a file with a new version, and download your presentation once it's approved — right up to and on the day you present. The same sign-in works for every event you speak at.",
       "",
       "Requirements: 16:9 widescreen, PowerPoint (.pptx) preferred, PDF accepted. Embed all fonts and use H.264 .mp4 for video.",
       "",
@@ -91,17 +89,15 @@ export const DEFAULT_TEMPLATES = [
     body: [
       "Hi {{speaker_first}},",
       "",
-      "We don't have your presentation yet for:",
+      "A quick reminder — nothing has been uploaded yet for:",
       "",
       "{{presentations}}",
-      "",
-      "The deadline is {{deadline}}.",
       "",
       "{{sign_in}}",
       "",
       "Once signed in, Manage presentations is where you upload your file, and later download it once it's approved — up to and on the day of your presentation.",
       "",
-      "If you've already sent it another way, reply to this email and we'll check.",
+      "Already sent it another way? Reply to this email and we'll check.",
       "",
       "The DXG presentation team",
     ].join("\n"),
@@ -114,26 +110,27 @@ export const DEFAULT_TEMPLATES = [
     body: [
       "Hi {{speaker_first}},",
       "",
-      "We need a new version of your presentation for:",
+      "We need an updated file for:",
       "",
       "{{presentations}}",
-      "",
-      "Please upload it by {{deadline}}. Your sign-in details are below.",
       "",
       "{{sign_in}}",
       "",
       "Once signed in, Manage presentations shows our note on what to change, and is where you upload the new version.",
       "",
-      "If you've already sent it another way, reply to this email and we'll check.",
+      "Already sent it another way? Reply to this email and we'll check.",
       "",
       "The DXG presentation team",
     ].join("\n"),
   },
 ] as const;
 
+/** One template filled for one speaker, text and HTML copy (D-198), pointing at the speakers' sign-in. */
+const templateMail = (input: Omit<Parameters<typeof buildTemplateMail>[0], "signInUrl" | "fallbackButton">) =>
+  buildTemplateMail({ ...input, signInUrl: SIGN_IN_URL, fallbackButton: SIGN_IN_BUTTON });
+
 /** The seeded reminders, by name (D-178): the automatic reminders use the first. */
-export const MISSING_REMINDER_NAME = "Reminder — file still missing";
-export const NEW_VERSION_REMINDER_NAME = "Reminder — new version needed";
+export { MISSING_REMINDER_NAME, NEW_VERSION_REMINDER_NAME } from "@pmp/email";
 
 /**
  * Who a batch is for: everyone, those still missing a file (`true`), or those who need to send a
@@ -307,7 +304,7 @@ export async function sendTestEmail(
   tx: pg.PoolClient,
   actor: Actor,
   eventId: string,
-  input: { to?: unknown; subject?: unknown; body?: unknown; body_html?: unknown },
+  input: { to?: unknown; subject?: unknown; body?: unknown; body_html?: unknown; /** The template being tried, so the test carries its tag and heading (D-198). */ name?: unknown },
 ): Promise<Result<{ to: string }, DomainError>> {
   if (!hasAnyRole(actor, TEMPLATE_EDITORS)) {
     return err({ code: "comms.forbidden", message: "Only a presentation manager, project manager or DXG Admin can send a test email." });
@@ -350,14 +347,25 @@ export async function sendTestEmail(
     // A test carries a sample password, never a real one.
     sign_in: signInBlock("XXXX-XXXX-XXXX-XXXX"),
   };
-  const rendered = renderTemplate({ subject: checked.value.subject, body: checked.value.body }, values);
+  const mail = templateMail({
+    template: { name: typeof input.name === "string" ? input.name : "", subject: checked.value.subject, body: checked.value.body, body_html: checked.value.body_html },
+    values,
+    talks,
+    timezone: event.timezone,
+    deadlineIso: event.deadline,
+    deadlineText: event.deadline ? formatDeadline(event.deadline, event.timezone) : null,
+    email: sample?.email ?? "alex.morgan@example.com",
+    password: "XXXX-XXXX-XXXX-XXXX",
+  });
+  const rendered = { subject: mail.subject, body: mail.body };
   await tx.query(`INSERT INTO pmp.outbox (topic, payload) VALUES ('email.send', $1)`, [
     JSON.stringify({
       to: address.address,
       subject: `[Test] ${rendered.subject}`,
       body: rendered.body,
-      ...(checked.value.body_html ? { html_body: fillHtml(checked.value.body_html, values) } : {}),
-      look: await lookFor(tx, eventId, { label: SIGN_IN_BUTTON, url: SIGN_IN_URL }),
+      ...(mail.html_body ? { html_body: mail.html_body } : {}),
+      ...(mail.html_source ? { html_source: mail.html_source } : {}),
+      look: { ...(await lookFor(tx, eventId, mail.look.button ?? null)), ...mail.look },
     }),
   ]);
   await appendAudit(tx, {
@@ -674,9 +682,20 @@ async function queueInvitation(tx: pg.PoolClient, input: QueueInput): Promise<st
     upload_link: SIGN_IN_URL,
     sign_in: signInBlock(temporaryPassword),
   };
-  const rendered = renderTemplate(input.template, values);
   // A formatted template (D-139) is sent as formatted HTML; `rendered.body` is its text twin.
-  const htmlBody = input.template.body_html ? fillHtml(input.template.body_html, values) : null;
+  // The HTML copy draws the presentations and the sign-in as cards (D-198).
+  const mail = templateMail({
+    template: input.template,
+    values,
+    talks: input.recipient.talks,
+    timezone: input.event.timezone,
+    deadlineIso: input.event.deadline,
+    deadlineText: input.event.deadline ? formatDeadline(input.event.deadline, input.event.timezone) : null,
+    email: input.recipient.email,
+    password: temporaryPassword,
+  });
+  const rendered = { subject: mail.subject, body: mail.body };
+  const htmlBody = mail.html_body;
   const sensitive = Boolean(temporaryPassword) && !input.event.is_practice;
 
   const { rows: comm } = await tx.query<{ id: string }>(
@@ -703,10 +722,11 @@ async function queueInvitation(tx: pg.PoolClient, input: QueueInput): Promise<st
       subject: rendered.subject,
       body: rendered.body,
       ...(htmlBody ? { html_body: htmlBody } : {}),
-      // The dispatcher strips the body from the outbox row once it has gone (D-100).
+      ...(mail.html_source ? { html_source: mail.html_source } : {}),
+      // The dispatcher strips the body, and the sign-in card's password, once it has gone (D-100).
       ...(sensitive ? { sensitive: true } : {}),
-      // Banner, button to the sign-in page, sender name and reply-to (D-138).
-      look: await lookFor(tx, input.eventId, { label: SIGN_IN_BUTTON, url: SIGN_IN_URL }),
+      // Banner, sender name and reply-to (D-138); tag, heading, cards and button (D-198).
+      look: { ...(await lookFor(tx, input.eventId, mail.look.button ?? null)), ...mail.look },
     }),
   ]);
   return comm[0]!.id;

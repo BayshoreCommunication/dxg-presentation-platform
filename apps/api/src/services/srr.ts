@@ -8,6 +8,8 @@ import { ingestVersion, versionFacts } from "./ingest.ts";
 import type { VersionFacts } from "./ingest.ts";
 import { approvedRoomCopiesSql } from "./queries.ts";
 import { lookFor } from "./emailLook.ts";
+import { BLOCK } from "@pmp/email";
+import { firstName } from "./firstName.ts";
 
 /* ── screen 11: Speaker Ready Room dashboard ─────────────────────────────── */
 
@@ -1019,22 +1021,29 @@ export async function emailReceipt(
 
   const receipt = detail.receipt;
   const subject = `${row.event_name}: your presentation receipt for “${detail.talk.title}”`;
-  const body = [
-    `Hi ${detail.speaker.name},`,
-    "",
-    `This confirms the presentation that will be shown for your talk at ${row.event_name}:`,
-    "",
-    `  Talk:        ${detail.talk.title}`,
-    `  Room:        ${detail.talk.room ?? "to be confirmed"} · ${formatSessionTime(detail.talk.starts_at, row.timezone)}`,
-    `  Version:     v${receipt.version_number}`,
-    `  Signed off:  ${formatSessionTime(receipt.signed_at, row.timezone)}${receipt.station ? ` at ${receipt.station}` : ""}`,
-    `  Technician:  ${receipt.technician}`,
-    "",
-    "This version is now locked for the room. If you need to change anything, come back to the Speaker Ready Room",
-    "with the new file — it can no longer be replaced through the speaker portal.",
-    "",
-    "The DXG presentation team",
-  ].join("\n");
+  const details: [string, string][] = [
+    ["Talk", detail.talk.title],
+    ["Room", detail.talk.room ?? "To be confirmed"],
+    ["Time", formatSessionTime(detail.talk.starts_at, row.timezone)],
+    ["Version", `v${receipt.version_number} · locked`],
+    ["Signed off", `${formatSessionTime(receipt.signed_at, row.timezone)}${receipt.station ? ` at ${receipt.station}` : ""}`],
+    ["Technician", receipt.technician],
+  ];
+  // The speaker's first name, as every other email greets them; each sentence on one line (D-198).
+  const lines = (facts: string) =>
+    [
+      `Hi ${firstName(detail.speaker.name)},`,
+      "",
+      `This confirms the presentation that will be shown for your talk at ${row.event_name}:`,
+      "",
+      facts,
+      "",
+      "Need to change something? Bring the new file to the Speaker Ready Room — this version is locked for the room and can no longer be replaced through the speaker site.",
+      "",
+      "The DXG presentation team",
+    ].join("\n");
+  const body = lines(details.map(([key, value]) => `${`${key}:`.padEnd(12)} ${value}`).join("\n"));
+  const htmlSource = lines(BLOCK.details);
 
   const { rows: comm } = await tx.query<{ id: string }>(
     `INSERT INTO pmp.communications (event_id, client_id, speaker_id, to_address, subject, body, status)
@@ -1043,7 +1052,20 @@ export async function emailReceipt(
   );
   await tx.query(`INSERT INTO pmp.outbox (topic, payload) VALUES ('email.send', $1)`, [
     // A receipt asks nothing of the speaker, so it carries the event's look but no button (D-138).
-    JSON.stringify({ communication_id: comm[0]!.id, to: row.email, subject, body, look: await lookFor(tx, row.event_id, null) }),
+    JSON.stringify({
+      communication_id: comm[0]!.id,
+      to: row.email,
+      subject,
+      body,
+      html_source: htmlSource,
+      look: {
+        ...(await lookFor(tx, row.event_id, null)),
+        badge: { tone: "ok", text: "Confirmed" },
+        heading: "Your presentation is locked in",
+        preheader: `Version ${receipt.version_number} is confirmed for ${detail.talk.room ?? "your room"}.`,
+        blocks: { details },
+      },
+    }),
   ]);
   await appendAudit(tx, {
     partitionId: row.event_id,
