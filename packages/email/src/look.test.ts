@@ -58,7 +58,7 @@ test("the From header carries the sender name, encoded when it needs to be", () 
   assert.match(fromHeader("noreply@x.com", "Café Expo"), /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?= <noreply@x\.com>$/);
 });
 
-test("a tag and heading lead the message, and the footer names the event (D-198)", () => {
+test("a tag and heading lead the message, and the header names the event (D-198)", () => {
   const html = renderEmailHtml({
     subject: "s",
     body: "Hi Ana,",
@@ -130,4 +130,13 @@ test("account mail has the platform's header, not an event's", () => {
 test("only fields on a line of their own count as cards", () => {
   const fields = standaloneFields("Hi\n{{presentations}}\nInline {{sign_in}} here\n<p>{{ note }}</p>");
   assert.deepEqual([...fields].sort(), ["note", "presentations"]);
+});
+
+test("event mail ends with the message — no footer; account mail keeps its small print (D-198)", () => {
+  const event = renderEmailHtml({ subject: "s", body: "Hi Ana,\n\nThe DXG presentation team", event_name: "MedTech Forward", event_dates: "March 10–12, 2027" });
+  assert.equal(event.split("MedTech Forward").length - 1, 1, "the event is named once, in the header");
+  assert.doesNotMatch(event, /reply to this email/i);
+  assert.doesNotMatch(event, /text-align:center">/, "no small print under the card");
+  const account = renderEmailHtml({ subject: "s", body: "Hi", platform: true });
+  assert.match(account, /This is an automatic email from DXG·PM/);
 });

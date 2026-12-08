@@ -3,8 +3,8 @@
  *
  * Speaker mail carries the event's banner on top. Under it: a status tag and a heading that
  * say in one glance what the email wants, then the message, then one button that takes the
- * speaker to sign in, and a footer naming the event. Account mail (passwords, sign-ins) has
- * the platform's own header instead of an event's.
+ * speaker to sign in. Nothing under it: the header already names the event. Account mail
+ * (passwords, sign-ins) has the platform's own header instead, and a line of small print.
  *
  * The message itself stays the plain text staff write in the template — this only wraps it.
  * A few merge fields are drawn as cards rather than lines of text (`blocks`): the speaker's
@@ -39,9 +39,9 @@ export type EmailLook = {
   banner_url?: string | null | undefined;
   /** The one call to action, placed after the message. */
   button?: { label: string; url: string } | null | undefined;
-  /** Shown as the banner's alt text and in the footer. */
+  /** Shown as the banner's alt text, or in the plain header. */
   event_name?: string | null | undefined;
-  /** "March 10–12, 2027" and the venue, for the footer (and the plain header). */
+  /** "March 10–12, 2027" and the venue, for the plain header. */
   event_dates?: string | null | undefined;
   event_venue?: string | null | undefined;
   /** The small coloured tag over the heading: "Action needed", "Changes needed", … */
@@ -290,11 +290,11 @@ export function renderEmailHtml(
   }
   message = message.replaceAll(CARD_END, "");
 
+  // Event mail ends with the message: the header already names the event, and a "reply to this"
+  // line would point at the no-reply sender. Account mail keeps its line of small print.
   const footer = input.platform
     ? `<div>This is an automatic email from DXG·PM.</div><div style="margin-top:6px">If you weren't expecting it, tell the DXG presentation team.</div>`
-    : name
-      ? `<div style="font-weight:600;color:#374151">${escapeHtml(name)}</div>${when ? `<div>${escapeHtml(when)}</div>` : ""}<div style="margin-top:10px">Questions? Just reply to this email — it reaches the event's presentation team.</div>`
-      : `<div>Questions? Just reply to this email.</div>`;
+    : "";
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.subject)}</title>
@@ -309,7 +309,7 @@ ${intro}
 ${message}
 </td></tr>
 </table>
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px"><tr><td class="px" style="padding:18px 32px;font-size:12px;line-height:1.6;color:${MUTED};text-align:center">${footer}</td></tr></table>
+${footer ? `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px"><tr><td class="px" style="padding:18px 32px;font-size:12px;line-height:1.6;color:${MUTED};text-align:center">${footer}</td></tr></table>` : ""}
 </td></tr></table>
 </body></html>`;
 }
