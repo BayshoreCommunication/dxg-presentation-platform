@@ -241,7 +241,13 @@ describe("a client account reads the control centre and changes nothing (D-194)"
 });
 
 describe("credentials behave as credentials", () => {
-  test("sign-in failures do not reveal whether an account exists", async (t: TestContext) => {
+  /*
+   * Until D-199 both refusals were word-for-word the same, so the answer could not say
+   * whether an account existed. The client asked for the field to be named; this holds
+   * what is left: one status and one code for both, the field and reason told apart, and
+   * the lockout (tested elsewhere) as what limits probing.
+   */
+  test("a refused sign-in says which field is wrong, under one status and code (D-199)", async (t: TestContext) => {
     if (!up) return t.skip("API not running");
     const attempt = (email: string) =>
       fetch(`${API}/auth/login`, {
@@ -252,8 +258,16 @@ describe("credentials behave as credentials", () => {
 
     const known = await attempt("t.okafor@example.invalid");
     const unknown = await attempt("nobody-at-all@example.invalid");
-    assert.equal(known.status, unknown.status);
-    assert.deepEqual(known.body, unknown.body);
+    assert.equal(known.status, 401);
+    assert.equal(unknown.status, 401);
+    assert.equal(known.body.code, "auth.invalid_credentials");
+    assert.equal(unknown.body.code, "auth.invalid_credentials");
+    assert.equal(known.body.detail.field, "password");
+    assert.equal(known.body.detail.reason, "wrong_password");
+    assert.match(known.body.message, /password is not correct/);
+    assert.equal(unknown.body.detail.field, "email");
+    assert.equal(unknown.body.detail.reason, "no_account");
+    assert.match(unknown.body.message, /No account uses this email/);
   });
 
   test("an access code alone is not enough without the matching email", async (t: TestContext) => {
