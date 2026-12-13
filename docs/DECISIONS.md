@@ -3599,3 +3599,19 @@ fuller copy.
   code"… Closing it puts focus back on the field to fix; a refused password or code is cleared.
 - **Six digits submits.** On the staff code step and at sign-in-app setup, a sixth digit sends the form. A backup code
   (longer) still waits for Verify. A refused code is cleared, so the same digits never send twice.
+
+## D-200 (2026-12-13): Small fixes from the role-by-role test — Status: ACCEPTED (Travis: "accha age loccally fix koro")
+
+- **Client overview agrees with the room and explains the Files screen.** "Approved" stays a talk with an approved
+  version — what its room will show — but its caption no longer claims "latest file approved": when a newer upload is
+  waiting behind an approved one it says "N newer file(s) in review" (amber), otherwise "ready for the room". The
+  client totals carry `newer_waiting`. The Files screen lists each talk's newest file, which is why it can show one
+  fewer approved. "Waiting for approval" is now "In review" so the label is never cut off.
+- **Linked media names its slides.** The inspection records `slide_refs` (1-based, presentation order, from each
+  slide's own relationships) beside the count; review, inspection and the speaker's message show them. A version
+  inspected before this has only the count and no longer reads "on slide ?".
+- **Deleting an account clears its "Next: assign … to an event" step**, which led to an account that was gone.
+- **Create event and Schedule import refuse a technician and Client access** at the page (`onlyForSupportStaff`), as the
+  sidebar and API already did; before, a typed-in address opened a form whose every button was refused.
+- **`npm run demo:link` gives a speaker a sign-in** (email + temporary password read from the local mail file), since
+  `/t/<token>` links and access codes are retired (D-146, D-148).

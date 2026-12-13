@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getTimezones, getDraft } from "@/lib/api";
 import { CreateEventWizard } from "@/components/CreateEventWizard";
 import { guard } from "@/lib/guard";
+import { onlyForSupportStaff } from "@/lib/clientAccess";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,7 @@ export default async function NewEventPage({
   searchParams: Promise<{ event?: string }>;
 }) {
   const { event } = await searchParams;
+  await onlyForSupportStaff();
   const { items } = await guard(getTimezones(), "/events/new");
 
   if (!event) return <CreateEventWizard timezones={items} />;

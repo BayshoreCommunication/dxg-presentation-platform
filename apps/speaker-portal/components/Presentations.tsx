@@ -574,7 +574,11 @@ function describe(finding: { check_code: string; detail: Record<string, unknown>
     case "codec":
       return `The video "${String(detail.file)}" may not play in the room. Please save it as an MP4 (H.264) and embed it again.`;
     case "linked_media":
-      return `${String(detail.count)} video or media file(s) are linked rather than embedded, so they won't come with your presentation. Please insert them into the slides and upload again.`;
+      {
+        const slides = detail.slide_refs as number[] | undefined;
+        const where = slides?.length ? ` (slide${slides.length === 1 ? "" : "s"} ${slides.join(", ")})` : "";
+        return `${String(detail.count)} video or media file(s)${where} are linked rather than embedded, so they won't come with your presentation. Please insert them into the slides and upload again.`;
+      }
     case "macros":
       return "The file contains macros, which can't be used in the room. Please save it as a regular .pptx (without macros).";
     case "corruption":

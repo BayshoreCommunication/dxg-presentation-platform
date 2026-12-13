@@ -127,6 +127,35 @@ export function slideMedia(body: Buffer): SlideMedia[] {
   return found;
 }
 
+/**
+ * The slides (1-based, in presentation order) that play a video or sound from outside the
+ * deck — a link rather than an embedded file, which will not be there on the room PC.
+ * Empty when there are none or the package cannot be read.
+ */
+export function linkedMediaSlides(body: Buffer): number[] {
+  let entries: ZipEntry[];
+  try {
+    entries = readZipEntries(body);
+  } catch {
+    return [];
+  }
+  const byName = new Map(entries.map((entry) => [entry.name, entry]));
+  const slides: number[] = [];
+  slidesInOrder(body, entries).forEach((slidePath, index) => {
+    const rels = byName.get(slidePath.replace(/^ppt\/slides\/(slide\d+\.xml)$/, "ppt/slides/_rels/$1.rels"));
+    if (!rels) return;
+    try {
+      const xml = readZipEntry(body, rels).toString("utf8");
+      if (relationships(xml).some((rel) => rel.external && /\/relationships\/(video|audio|media)$/.test(rel.type))) {
+        slides.push(index + 1);
+      }
+    } catch {
+      /* an unreadable slide's links are not ours to report */
+    }
+  });
+  return slides;
+}
+
 /** The bytes of one embedded media file, by the name `slideMedia` reported, or null. */
 export function readSlideMedia(body: Buffer, name: string): { body: Buffer; content_type: string } | null {
   if (!/^[\w.-]+$/.test(name)) return null;

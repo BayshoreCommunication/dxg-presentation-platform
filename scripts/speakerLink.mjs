@@ -1,14 +1,22 @@
 /**
- * Issues a presenter access code for the demo, exactly as DXG does in the
- * product: sign in as staff, then generate the credential.
+ * Gives a speaker a sign-in for a demo, exactly as DXG does in the product: sign in as
+ * staff, ask for the speaker's sign-in, and read the temporary password from the email it
+ * sends — which in development is a file under `.data/mail`, never a real message.
+ *
+ * Speakers sign in with their email and a password (D-146, D-148); the old `/t/<token>`
+ * links and access codes are retired, so this no longer prints a link.
  *
  *   npm run demo:link            # first speaker with an email
  *   npm run demo:link -- Osei    # by name, organisation or email
  */
 import { setTimeout as sleep } from "node:timers/promises";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import { totp } from "../packages/auth/src/totp.ts";
 
 const API = process.env.API_BASE ?? "http://localhost:4000/api/v1";
+const PORTAL = process.env.PORTAL_BASE ?? "http://localhost:3001";
+const MAIL_DIR = path.join(process.env.FILE_ROOT ?? ".data", "mail");
 const EMAIL = process.env.DXG_EMAIL ?? "m.vega@example.invalid";
 const PASSWORD = process.env.DXG_PASSWORD ?? "dxg-development-password";
 /** The secret every seeded account shares. Never leaves development; see seed.ts. */
@@ -135,13 +143,47 @@ if (!found) {
   process.exit(1);
 }
 
-const credential = await (
-  await fetch(`${API}/speakers/${found.speaker.id}/credentials`, { method: "POST", headers })
-).json();
+/*
+ * The sign-in email is written by the dispatcher from the outbox, a moment after the
+ * request returns, so the newest mail to the speaker written after it is waited for.
+ */
+const asked = Date.now();
+const account = await fetch(`${API}/events/${found.event.id}/speakers/${found.speaker.id}/account`, { method: "POST", headers });
+const outcome = await account.json().catch(() => ({}));
+await fetch(`${API}/auth/logout`, { method: "POST", headers });
+
+if (!account.ok) {
+  console.error(`Could not give ${found.speaker.full_name} a sign-in: ${outcome.message ?? account.status}`);
+  process.exit(1);
+}
 
 console.error(`${found.speaker.full_name} · ${found.event.name}`);
-console.error(`email: ${found.speaker.email}`);
-console.error(`code:  ${credential.access_code}`);
-console.log(credential.link);
+console.error(`sign in at ${PORTAL}/login`);
+console.error(`email:    ${outcome.email}`);
 
-await fetch(`${API}/auth/logout`, { method: "POST", headers });
+if (outcome.outcome === "existing") {
+  console.error(
+    "This speaker already has a sign-in, so no new password was sent. Use \"Forgotten your password?\" " +
+      `on the speaker site; in development the reset email lands in ${MAIL_DIR}.`,
+  );
+  process.exit(0);
+}
+
+const passwordIn = (text) => /[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(text)?.[0];
+let password;
+for (let tries = 0; tries < 30 && !password; tries += 1) {
+  const names = (await readdir(MAIL_DIR).catch(() => [])).filter((name) => name.endsWith(".json"));
+  for (const name of names) {
+    const mail = JSON.parse(await readFile(path.join(MAIL_DIR, name), "utf8").catch(() => "{}"));
+    if (mail.to !== outcome.email || Date.parse(mail.written_at ?? "") < asked - 1000) continue;
+    password = passwordIn(`${mail.body ?? ""}`) ?? password;
+  }
+  if (!password) await sleep(1000);
+}
+
+if (!password) {
+  console.error(`No sign-in email reached ${MAIL_DIR} — is the dispatcher running (npm run dev)?`);
+  process.exit(1);
+}
+// The temporary password is development data; the speaker sets their own on first sign-in.
+console.log(`password: ${password}`);

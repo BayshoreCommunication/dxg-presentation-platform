@@ -108,6 +108,29 @@ describe("tier-1 inspection (FR-INSP-001/002)", () => {
     assert.ok(codes(findings).includes("linked_media"));
   });
 
+  test("linked media names the slide it is on, in presentation order (D-200)", () => {
+    // slide2.xml is shown first: the order comes from presentation.xml, not the file names.
+    const buffer = makeZip([
+      { name: "[Content_Types].xml", body: "<Types/>" },
+      {
+        name: "ppt/presentation.xml",
+        body: '<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>',
+      },
+      {
+        name: "ppt/_rels/presentation.xml.rels",
+        body: '<Relationships><Relationship Id="rId1" Type="http://x/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="http://x/slide" Target="slides/slide2.xml"/></Relationships>',
+      },
+      { name: "ppt/slides/slide1.xml", body: "<p:sld/>" },
+      { name: "ppt/slides/slide2.xml", body: "<p:sld/>" },
+      {
+        name: "ppt/slides/_rels/slide1.xml.rels",
+        body: '<Relationships><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video" TargetMode="External" Target="file:///C:/clip.mp4"/></Relationships>',
+      },
+    ]);
+    const linked = inspectPresentation(buffer, "linked.pptx").find((finding) => finding.check_code === "linked_media");
+    assert.deepEqual(linked?.detail.slide_refs, [2]);
+  });
+
   test("a file that is not a presentation package is blocking, not a crash", () => {
     const findings = inspectPresentation(Buffer.from("just some bytes"), "notes.pptx");
     assert.equal(codes(findings).includes("corruption"), true);

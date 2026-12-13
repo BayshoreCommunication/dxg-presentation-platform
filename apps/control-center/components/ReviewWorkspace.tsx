@@ -18,8 +18,13 @@ const FINDING_COPY: Record<string, (detail: Record<string, unknown>) => string> 
   codec: (detail) =>
     `Slide ${(detail.slide_refs as number[] | undefined)?.join(", ") ?? "?"} · video uses ${String(detail.codec ?? "an unsupported codec")}. The room PCs are only guaranteed to play ${String(detail.expected ?? "H.264")} — it may stutter or fail in the room.`,
   fonts: () => "Fonts are not embedded — the deck may reflow on the room machine.",
-  linked_media: (detail) =>
-    `Linked (not embedded) media on slide ${(detail.slide_refs as number[] | undefined)?.join(", ") ?? "?"}.`,
+  // Versions inspected before D-200 carry only a count, so the slides are named when known.
+  linked_media: (detail) => {
+    const slides = detail.slide_refs as number[] | undefined;
+    if (slides?.length) return `Linked (not embedded) media on slide${slides.length === 1 ? "" : "s"} ${slides.join(", ")} — it won't play on the room PC unless it is embedded.`;
+    const count = Number(detail.count ?? 0);
+    return `${count > 1 ? `${count} linked (not embedded) media files` : "Linked (not embedded) media"} — it won't play on the room PC unless it is embedded.`;
+  },
 };
 
 

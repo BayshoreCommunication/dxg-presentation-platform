@@ -1,4 +1,5 @@
 import { readZipEntries, readZipEntry } from "./zip.ts";
+import { linkedMediaSlides } from "./media.ts";
 
 /**
  * Tier-1 inspection (FR-INSP-001/002, BUILD_SPEC §11). Deterministic checks
@@ -108,7 +109,14 @@ export function inspectPresentation(
     }
   }
   if (linkedMedia > 0) {
-    findings.push({ check_code: "linked_media", severity: "warning", detail: { count: linkedMedia } });
+    // Which slides, so the reviewer and the speaker know where to look; a link from a layout
+    // or master is on no one slide, and then only the count is known.
+    const slideRefs = linkedMediaSlides(body);
+    findings.push({
+      check_code: "linked_media",
+      severity: "warning",
+      detail: slideRefs.length > 0 ? { count: linkedMedia, slide_refs: slideRefs } : { count: linkedMedia },
+    });
   }
 
   return findings;

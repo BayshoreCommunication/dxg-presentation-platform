@@ -25,6 +25,7 @@ export function ClientPortalView({ data }: { data: ClientView }) {
   const total = Number(data.totals.total);
   const collected = Number(data.totals.collected);
   const approved = Number(data.totals.approved);
+  const newerWaiting = Number(data.totals.newer_waiting ?? 0);
   const pkg = data.package;
   const delivered = pkg?.archive_state === "delivered";
   // A30 (D-111): no PDF button when the package has no PDFs.
@@ -94,11 +95,15 @@ export function ClientPortalView({ data }: { data: ClientView }) {
           label="Approved"
           icon="checkCircle"
           value={approved}
-          caption="latest file approved"
-          tone={approved > 0 ? "ok" : undefined}
+          caption={
+            newerWaiting > 0
+              ? `${plural(newerWaiting, "newer file", "newer files")} in review`
+              : "ready for the room"
+          }
+          tone={newerWaiting > 0 ? "warn" : approved > 0 ? "ok" : undefined}
         />
         <Kpi
-          label="Waiting for approval"
+          label="In review"
           icon="clock"
           value={collected - approved}
           caption="uploaded, not yet approved"
