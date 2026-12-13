@@ -141,14 +141,41 @@ async function openSession(
 }
 
 /**
- * Both failure modes — unknown email and wrong password — return the same
- * message and take a similar amount of work, so the response cannot be used to
- * discover who has an account. The distinction is recorded in auth_attempts.
+ * Which half of the sign-in was wrong is said (D-199, the client's request): "no account
+ * uses this email" and "that password is not correct" are different fixes, and one
+ * shared sentence left people retyping the half that was right. That does tell someone
+ * probing the form which addresses have accounts; what keeps that from being worth much
+ * is the lockout after five wrong passwords and the six-digit code every staff account
+ * needs after its password. A missing account still costs a full hash, so the answer's
+ * timing adds nothing to its words. The code stays `auth.invalid_credentials` (a 401);
+ * `detail.field` says which field to fix.
  */
-const GENERIC_FAILURE: DomainError = {
+const NO_ACCOUNT: DomainError = {
   code: "auth.invalid_credentials",
-  message: "That email and password don't match an account.",
+  message: `No account uses this email address. Check it for typos, or ask a ${SECURITY.admin} to create your account.`,
+  detail: { field: "email", reason: "no_account" },
 };
+
+const INACTIVE_ACCOUNT: DomainError = {
+  code: "auth.invalid_credentials",
+  message: `This account has been turned off. Ask a ${SECURITY.admin} to turn it back on.`,
+  detail: { field: "email", reason: "inactive" },
+};
+
+function wrongPassword(failedLogins: number, now: Date): DomainError {
+  const left = Math.max(0, 5 - failedLogins);
+  const until = lockoutFor(failedLogins, now);
+  const after = until
+    ? ` Your account is now locked for ${agoWords(Math.max(60, (until.getTime() - now.getTime()) / 1000))}.`
+    : left <= 2
+      ? ` ${left} more wrong ${left === 1 ? "try" : "tries"} and your account will be locked for a while.`
+      : "";
+  return {
+    code: "auth.invalid_credentials",
+    message: `That password is not correct.${after} Use "Forgotten your password?" if you can't remember it.`,
+    detail: { field: "password", reason: until ? "locked" : "wrong_password", attempts_left: left },
+  };
+}
 
 export type LoginOutcome =
   | { step: "signed_in"; token: string; principal: Principal }
@@ -183,7 +210,7 @@ export async function staffLogin(
     // Still spend the time hashing, so a missing account is not faster to probe.
     await verifyPassword(input.password, "scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
     await record(tx, { kind: "staff", identifier: email, outcome: "unknown_identity", ip: input.ip, userAgent: input.userAgent });
-    return err(GENERIC_FAILURE);
+    return err(user ? INACTIVE_ACCOUNT : NO_ACCOUNT);
   }
 
   const now = new Date();
@@ -213,7 +240,7 @@ export async function staffLogin(
       userAgent: input.userAgent,
       detail: { failed_logins: failed },
     });
-    return err(GENERIC_FAILURE);
+    return err(wrongPassword(failed, now));
   }
 
   await tx.query(`UPDATE pmp.users SET failed_logins = 0, locked_until = NULL WHERE id = $1`, [user.id]);

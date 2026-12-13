@@ -18,6 +18,7 @@ export class PortalError extends Error {
     readonly code: string,
     message: string,
     readonly status = 400,
+    readonly detail?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -52,8 +53,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   const body: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = body as { code?: string; message?: string };
-    throw new PortalError(error.code ?? "unknown", friendlyError(error.code, error.message, response.status), response.status);
+    const error = body as { code?: string; message?: string; detail?: Record<string, unknown> };
+    throw new PortalError(
+      error.code ?? "unknown",
+      friendlyError(error.code, error.message, response.status),
+      response.status,
+      error.detail,
+    );
   }
   return body as T;
 }

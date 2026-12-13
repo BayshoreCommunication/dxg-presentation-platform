@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { login, PortalError } from "@/lib/api";
 import { PasswordField } from "@/components/PasswordField";
 import { Icon } from "@/components/Icon";
+import { AlertDialog, type Alert } from "@/components/AlertDialog";
+import { signInAlertTitle } from "@pmp/format";
 
 const REASONS: Record<string, string> = {
   required: "Please sign in to see your presentations.",
@@ -22,31 +24,57 @@ export function SpeakerLogin({ reason }: { reason: string | null }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [alert, setAlert] = useState<(Alert & { field: "email" | "password" }) | null>(null);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
-    setError(null);
+    setAlert(null);
     try {
       const result = await login(email, password);
       // A staff member's password is not a speaker's sign-in: the session it opens lives on
       // the staff site, and this one has nothing to show them.
       if (result.step !== "signed_in" || result.principal?.account_kind !== "speaker") {
-        setError("This sign-in is for speakers. DXG staff sign in on the staff site.");
+        setAlert({
+          title: "Wrong sign-in page",
+          message: "This sign-in is for speakers. DXG staff sign in on the staff site.",
+          field: "email",
+        });
         setBusy(false);
         return;
       }
       router.replace(result.principal.must_change_password ? "/account/password?first=1" : "/");
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof PortalError ? caught.message : "Could not sign in. Please try again.");
+      const field = caught instanceof PortalError && caught.detail?.field === "email" ? "email" : "password";
+      setAlert({
+        title: signInAlertTitle(caught instanceof PortalError ? caught.code : undefined, caught instanceof PortalError ? caught.detail?.reason : undefined),
+        message: caught instanceof PortalError ? caught.message : "Could not sign in. Please try again.",
+        field,
+      });
+      if (field === "password") setPassword("");
       setBusy(false);
     }
   }
 
   return (
     <div className="login">
+      <AlertDialog
+        alert={alert}
+        onClose={() => {
+          const field = alert?.field;
+          setAlert(null);
+          // Back to the field that needs fixing, with an email selected so it can be retyped.
+          requestAnimationFrame(() => {
+            const input = field ? document.getElementById(field) : null;
+            if (input instanceof HTMLInputElement) {
+              input.focus();
+              input.select();
+            }
+          });
+        }}
+      />
       <form className="box" onSubmit={submit}>
         <b>DXG·PM</b>
         <div style={{ fontSize: 13, margin: "4px 0 18px" }}>Manage your presentations</div>
@@ -54,11 +82,6 @@ export function SpeakerLogin({ reason }: { reason: string | null }) {
         {reason && REASONS[reason] && (
           <div className="note" style={{ marginBottom: 12 }}>
             {REASONS[reason]}
-          </div>
-        )}
-        {error && (
-          <div className="err" style={{ marginBottom: 12 }} role="alert">
-            {error}
           </div>
         )}
 

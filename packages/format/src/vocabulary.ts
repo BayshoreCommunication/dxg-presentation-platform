@@ -279,3 +279,22 @@ export function agoWords(seconds: number): string {
 
 /** "1 file" / "3 files". */
 export const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * The heading of the popup a refused sign-in opens (D-199). The API's message says what
+ * went wrong and what to do; this names it in two or three words, from the error code and,
+ * for a refused password sign-in, `detail.reason`.
+ */
+export function signInAlertTitle(code: string | undefined, reason?: unknown): string {
+  if (code === "auth.invalid_credentials") {
+    if (reason === "no_account") return "Email not found";
+    if (reason === "inactive") return "Account turned off";
+    if (reason === "locked") return "Account locked";
+    return "Wrong password";
+  }
+  if (code === "auth.locked" || code === "mfa.too_many_attempts") return "Account locked";
+  if (code === "mfa.bad_code") return "Wrong code";
+  if (code === "mfa.challenge_expired") return "Sign-in timed out";
+  if (code?.startsWith("mfa.")) return "Code not accepted";
+  return "Couldn't sign in";
+}

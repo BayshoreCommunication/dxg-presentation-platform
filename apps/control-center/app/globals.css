@@ -1561,3 +1561,20 @@ select:not([multiple]):open{
 .shell.read-only main .content input[type="checkbox"]{pointer-events:none;opacity:.6}
 .shell.read-only main .topbar .right .hmenu .menu a[href="/account/mfa"]{display:none}
 
+
+/* Popup for a refused sign-in (D-199) — see components/AlertDialog.tsx. */
+.alert-dialog{border:0;padding:0;border-radius:14px;width:360px;max-width:calc(100vw - 32px);background:var(--card);color:var(--secondary-foreground);box-shadow:var(--shadow-popover)}
+.alert-dialog[open]{animation:alert-pop .28s var(--ease-out-expo) both}
+.alert-dialog::backdrop{background:rgba(17,24,39,.35);animation:alert-fade .2s ease-out both}
+.alert-dialog-body{display:flex;flex-direction:column;align-items:center;text-align:center;padding:28px 24px 22px}
+.alert-dialog-icon{display:flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:50%;background:var(--bad-soft);color:#dc2626;margin-bottom:14px}
+.alert-dialog-icon svg{width:24px;height:24px}
+.alert-dialog h2{font-size:17px;font-weight:600;color:var(--foreground);margin:0 0 8px}
+.alert-dialog p{font-size:13.5px;line-height:1.5;margin:0 0 20px}
+.alert-dialog .btn{min-width:140px;justify-content:center;padding:9px 18px}
+@keyframes alert-pop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
+@keyframes alert-fade{from{opacity:0}to{opacity:1}}
+[data-theme="dark"] .alert-dialog{background:#1a1a1a;border:1px solid #2a2a2a}
+[data-theme="dark"] .alert-dialog::backdrop{background:rgba(0,0,0,.6)}
+[data-theme="dark"] .alert-dialog-icon{background:rgba(220,38,38,.15);color:#f87171}
+@media (prefers-reduced-motion:reduce){.alert-dialog[open],.alert-dialog::backdrop{animation:none}}
