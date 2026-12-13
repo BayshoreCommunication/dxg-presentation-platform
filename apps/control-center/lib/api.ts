@@ -1126,7 +1126,7 @@ export type DownloadRecord = { downloaded_at: string; downloaded_by: string | nu
 
 export type ClientView = {
   event: { id: string; name: string; starts_on: string; ends_on: string; client_name: string };
-  totals: { total: string; collected: string; approved: string };
+  totals: { total: string; collected: string; approved: string; newer_waiting?: string };
   tracks: { track: string; total: string; collected: string }[];
   package: ArchivePackageRow | null;
   downloads: DownloadRecord[];

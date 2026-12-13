@@ -716,6 +716,8 @@ export function StaffAccounts({ initial, me }: { initial: StaffRow[]; me: string
                               danger
                               onConfirm={confirmed(async () => {
                                 await deleteStaff(user.id);
+                                // The "assign them to an event" step would lead to an account that is gone.
+                                setCreated((current) => (current?.id === user.id ? null : current));
                                 setNotice(`${user.display_name}'s account was deleted.`);
                               })}
                               onClose={() => setAsking(null)}

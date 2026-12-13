@@ -20,3 +20,15 @@ export async function isClientAccess(): Promise<boolean> {
 export async function notForClientAccess(): Promise<void> {
   if (await isClientAccess()) redirect("/no-access?for=kind");
 }
+
+/**
+ * Setting an event up — Create event and Schedule import — is support staff's (and admins',
+ * who are support staff). The sidebar offers neither to a technician or Client access, and
+ * the API refuses their writes; this keeps a typed-in address from opening a form whose every
+ * button would then be refused.
+ */
+export async function onlyForSupportStaff(): Promise<void> {
+  const session = await getSession().catch(() => null);
+  const kind = session?.principal.staff_kind;
+  if (kind === "technician" || kind === "client") redirect("/no-access?for=kind");
+}

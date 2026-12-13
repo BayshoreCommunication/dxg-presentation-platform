@@ -3150,14 +3150,26 @@ app.get("/api/v1/client/events/:eventId", async (req, res) => {
 
     // Restricted talks are excluded from what the client sees, not just from
     // the package (FR-ARCH-001, SCREEN_SPECS §17).
-    const { rows: totals } = await tx.query<{ total: string; collected: string; approved: string }>(
+    //
+    // "Approved" is a talk with an approved version — what its room will show — even when a
+    // newer upload is waiting behind it; `newer_waiting` counts those, so the overview can say
+    // so rather than agreeing with neither the room nor the Files screen, which lists each
+    // talk's newest file.
+    const { rows: totals } = await tx.query<{ total: string; collected: string; approved: string; newer_waiting: string }>(
       `SELECT count(*)::text AS total,
               count(*) FILTER (WHERE EXISTS (
                 SELECT 1 FROM pmp.files f JOIN pmp.file_versions fv ON fv.file_id = f.id
                  WHERE f.slot_id = s.id))::text AS collected,
               count(*) FILTER (WHERE EXISTS (
                 SELECT 1 FROM pmp.files f JOIN pmp.file_versions fv ON fv.file_id = f.id
-                 WHERE f.slot_id = s.id AND fv.review_state = 'approved'))::text AS approved
+                 WHERE f.slot_id = s.id AND fv.review_state = 'approved'))::text AS approved,
+              count(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM pmp.files f JOIN pmp.file_versions fv ON fv.file_id = f.id
+                 WHERE f.slot_id = s.id AND fv.review_state IN ('awaiting_review', 'in_review')
+                   AND fv.created_at > (
+                     SELECT max(fva.created_at) FROM pmp.files fa
+                       JOIN pmp.file_versions fva ON fva.file_id = fa.id
+                      WHERE fa.slot_id = s.id AND fva.review_state = 'approved')))::text AS newer_waiting
          FROM pmp.slots s WHERE s.event_id = $1 AND s.restricted = false`,
       [eventId],
     );
