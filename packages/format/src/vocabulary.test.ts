@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatDate, formatDateRange, humanize, roleList, timeZoneLabel, timeZoneOptions, wordsFor, IMPORT_ROW, ROLE, ROOM_COPY, TALK_STATUS } from "./vocabulary.ts";
+import { formatDate, formatDateRange, humanize, roleList, timeZoneLabel, timeZoneOptions, wordsFor, IMPORT_ROW, ROLE, ROOM_COPY, signInAlertTitle, TALK_STATUS } from "./vocabulary.ts";
 
 test("unknown codes read as words, never raw", () => {
   assert.equal(humanize("sync_failed"), "Sync failed");
@@ -46,4 +46,15 @@ test("every schedule-import row action reads as words (S19)", () => {
     assert.ok(IMPORT_ROW[action]?.label, action);
   }
   assert.equal(wordsFor(IMPORT_ROW, "update").label, "Will update");
+});
+
+test("a refused sign-in's popup is headed by what went wrong (D-199)", () => {
+  assert.equal(signInAlertTitle("auth.invalid_credentials", "no_account"), "Email not found");
+  assert.equal(signInAlertTitle("auth.invalid_credentials", "inactive"), "Account turned off");
+  assert.equal(signInAlertTitle("auth.invalid_credentials", "wrong_password"), "Wrong password");
+  assert.equal(signInAlertTitle("auth.invalid_credentials", "locked"), "Account locked");
+  assert.equal(signInAlertTitle("auth.locked"), "Account locked");
+  assert.equal(signInAlertTitle("mfa.bad_code"), "Wrong code");
+  assert.equal(signInAlertTitle("mfa.challenge_expired"), "Sign-in timed out");
+  assert.equal(signInAlertTitle(undefined), "Couldn't sign in");
 });

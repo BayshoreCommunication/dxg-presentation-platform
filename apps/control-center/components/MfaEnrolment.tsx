@@ -1,7 +1,7 @@
 "use client";
 
 import { copyText } from "@/lib/copy";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { startMfaEnrolment, confirmMfaEnrolment, ApiError } from "@/lib/api";
 import type { Enrolment } from "@/lib/api";
@@ -39,6 +39,13 @@ export function MfaEnrolment() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+
+  // Six digits is the whole code: it goes in without a click (D-199). A refused code is
+  // cleared, so the same digits never send themselves twice.
+  useEffect(() => {
+    if (/^\d{6}$/.test(code.replace(/\s/g, ""))) form.current?.requestSubmit();
+  }, [code]);
 
   async function begin() {
     setBusy(true);
@@ -56,6 +63,7 @@ export function MfaEnrolment() {
 
   async function confirm(event: React.FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -63,6 +71,7 @@ export function MfaEnrolment() {
       setCodes(result.recovery_codes);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not confirm the code.");
+      setCode("");
     } finally {
       setBusy(false);
     }
@@ -176,7 +185,7 @@ export function MfaEnrolment() {
             {busy ? "Preparing…" : "Start setup"}
           </button>
         ) : (
-          <form onSubmit={confirm}>
+          <form ref={form} onSubmit={confirm}>
             <div className="field">
               <label>1 · Add this account to your sign-in app</label>
 
